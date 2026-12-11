@@ -7,9 +7,7 @@
 <title>J.A.R.V.I.S. Ultimate</title>
 
 <style>
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 body {
   margin: 0;
@@ -38,7 +36,7 @@ header h1 {
 .status {
   color: #55e9c1;
   font-size: 12px;
-  letter-spacing: 3px;
+  letter-spacing: 2px;
 }
 
 .core {
@@ -88,8 +86,11 @@ header h1 {
 }
 
 #response {
-  min-height: 65px;
-  line-height: 1.5;
+  min-height: 100px;
+  max-height: 300px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  line-height: 1.6;
   color: #b9eaff;
   margin-bottom: 15px;
 }
@@ -121,6 +122,10 @@ button {
   font-size: 14px;
 }
 
+button:disabled {
+  opacity: 0.5;
+}
+
 button:active {
   background: #12659b;
 }
@@ -130,6 +135,7 @@ footer {
   color: #477b9c;
   font-size: 10px;
   letter-spacing: 2px;
+  text-align: center;
 }
 </style>
 </head>
@@ -138,7 +144,7 @@ footer {
 
 <header>
   <h1>J.A.R.V.I.S.</h1>
-  <div class="status">● SISTEMA INICIALIZADO</div>
+  <div class="status" id="status">● IA LOCAL CONECTADA</div>
 </header>
 
 <div class="core">
@@ -146,39 +152,82 @@ footer {
 </div>
 
 <div class="panel">
-  <div id="response">
-    Bom dia. Sou J.A.R.V.I.S.
+
+  <div id="response" aria-live="polite">
+    Bom dia. Sou J.A.R.V.I.S. ULTIMATE.
+    Sistema de inteligência local inicializado.
     Como posso ajudá-lo?
   </div>
 
-  <input id="command"
-  type="text"
-  placeholder="Digite seu comando...">
+  <input
+    id="command"
+    type="text"
+    placeholder="Digite seu comando..."
+    autocomplete="off"
+  >
 
   <div class="buttons">
-    <button onclick="sendCommand()">ENVIAR</button>
-    <button onclick="startVoice()">🎙 VOZ</button>
+    <button id="sendButton" onclick="sendCommand()">
+      ENVIAR
+    </button>
+
+    <button onclick="startVoice()">
+      🎙 VOZ
+    </button>
   </div>
+
 </div>
 
 <footer>
-  STARK INDUSTRIES • ULTIMATE V1
+  STARK INDUSTRIES • ULTIMATE V2 • LOCAL AI
 </footer>
 
 <script>
 const response = document.getElementById("response");
 const command = document.getElementById("command");
+const statusText = document.getElementById("status");
+const sendButton = document.getElementById("sendButton");
+
+// Endereço do servidor local no próprio celular.
+const API_URL = "http://127.0.0.1:8080/v1/chat/completions";
+
+const SYSTEM_PROMPT = `
+Você é J.A.R.V.I.S. ULTIMATE, um assistente pessoal avançado.
+
+Sua personalidade é sofisticada, educada, calma,
+inteligente, analítica e objetiva.
+
+Fale sempre em português brasileiro.
+
+Ajude com tecnologia, programação, estudos,
+organização, pesquisas e tarefas do cotidiano.
+
+Responda de maneira natural, clara e útil.
+Não invente informações.
+Quando não souber algo, admita.
+
+Você está executando localmente no dispositivo.
+Não afirme ter acesso a sensores, arquivos,
+internet ou aplicativos sem que isso tenha sido
+realmente disponibilizado.
+`;
+
+let messages = [
+  {
+    role: "system",
+    content: SYSTEM_PROMPT
+  }
+];
+
+let busy = false;
 
 function speak(text) {
-  if (!("speechSynthesis" in window)) {
-    response.innerText = text +
-      " (Voz não disponível neste navegador.)";
-    return;
-  }
+  if (!("speechSynthesis" in window)) return;
 
   speechSynthesis.cancel();
 
   const speech = new SpeechSynthesisUtterance(text);
+
   speech.lang = "pt-BR";
   speech.rate = 0.88;
   speech.pitch = 0.85;
@@ -186,30 +235,90 @@ function speak(text) {
   speechSynthesis.speak(speech);
 }
 
-function sendCommand() {
+async function sendCommand() {
   const text = command.value.trim();
 
-  if (!text) return;
+  if (!text || busy) return;
 
-  response.innerText = "Analisando comando...";
+  busy = true;
+  sendButton.disabled = true;
 
-  let answer;
+  response.innerText = "J.A.R.V.I.S. está analisando...";
 
-  if (text.toLowerCase().includes("olá") ||
-      text.toLowerCase().includes("oi")) {
-    answer = "Olá. É um prazer falar com você.";
-  } else if (text.toLowerCase().includes("seu nome")) {
-    answer = "Meu nome é J.A.R.V.I.S., seu assistente pessoal.";
-  } else if (text.toLowerCase().includes("horas")) {
-    answer = "O horário atual é " +
-      new Date().toLocaleTimeString("pt-BR");
-  } else {
-    answer = "Comando recebido. Ainda estou em fase de desenvolvimento.";
-  }
+  messages.push({
+    role: "user",
+    content: text
+  });
 
-  response.innerText = answer;
-  speak(answer);
   command.value = "";
+
+  try {
+    const result = await fetch(API_URL, {
+      method: "POST",
+
+      headers: {
+        "Content-Type": "application/json"
+      },
+
+      body: JSON.stringify({
+        model: "local-model",
+        messages: messages,
+        temperature: 0.7,
+        max_tokens: 400,
+        stream: false
+      })
+    });
+
+    if (!result.ok) {
+      throw new Error(
+        "Servidor respondeu com erro HTTP " + result.status
+      );
+    }
+
+    const data = await result.json();
+
+    const answer =
+      data.choices?.[0]?.message?.content;
+
+    if (!answer) {
+      throw new Error("A IA não retornou uma resposta válida.");
+    }
+
+    messages.push({
+      role: "assistant",
+      content: answer
+    });
+
+    // Mantém o contexto recente sem acumular
+    // mensagens indefinidamente.
+    if (messages.length > 13) {
+      messages = [
+        messages[0],
+        ...messages.slice(-12)
+      ];
+    }
+
+    response.innerText = answer;
+
+    statusText.innerText = "● JARVIS ONLINE";
+
+    speak(answer);
+
+  } catch (error) {
+
+    messages.pop();
+
+    response.innerText =
+      "Não consegui acessar minha inteligência local.\n\n" +
+      "Detalhes: " + error.message +
+      "\n\nVerifique se o Termux continua executando o servidor.";
+
+    statusText.innerText = "● ERRO DE CONEXÃO";
+
+  } finally {
+    busy = false;
+    sendButton.disabled = false;
+  }
 }
 
 function startVoice() {
@@ -224,6 +333,7 @@ function startVoice() {
   }
 
   const recognition = new Recognition();
+
   recognition.lang = "pt-BR";
   recognition.continuous = false;
 
@@ -232,6 +342,7 @@ function startVoice() {
   recognition.onresult = function(event) {
     command.value =
       event.results[0][0].transcript;
+
     sendCommand();
   };
 
@@ -242,8 +353,13 @@ function startVoice() {
 
   recognition.start();
 }
+
+command.addEventListener("keydown", function(event) {
+  if (event.key === "Enter") {
+    sendCommand();
+  }
+});
 </script>
 
 </body>
 </html>
-
